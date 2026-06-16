@@ -72,6 +72,15 @@ export default function AdminPage() {
       if (!data.success) { setError(data.error); return; }
       setPreview(data.preview);
       setStep("preview");
+
+      if (typeof pendo !== "undefined") {
+        pendo.track("csv_file_previewed", {
+          fileName: f.name,
+          fileSize: f.size,
+          rowCount: data.preview?.length ?? 0,
+          parseSuccess: true,
+        });
+      }
     } catch {
       setError("Failed to parse file. Please check the format.");
     }
@@ -99,6 +108,18 @@ export default function AdminPage() {
       if (!data.success) { setError(data.error); setStep("error"); return; }
       setResult(data.imported);
       setStep("done");
+
+      if (typeof pendo !== "undefined") {
+        pendo.track("conference_data_imported", {
+          tracksImported: data.imported?.tracks ?? 0,
+          speakersImported: data.imported?.speakers ?? 0,
+          talksImported: data.imported?.talks ?? 0,
+          synapsesDiscovered: data.imported?.synapses ?? 0,
+          synapseSource: data.imported?.synapseSource ?? "unknown",
+          importSuccess: true,
+          fileName: file.name,
+        });
+      }
     } catch {
       setError("Import failed. Please try again.");
       setStep("error");

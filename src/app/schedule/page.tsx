@@ -249,13 +249,28 @@ export default function SchedulePage() {
     setAttendedIds((prev) =>
       isAttending ? [...prev, talkId] : prev.filter((id) => id !== talkId)
     );
-    const title = talks.find((t) => t.id === talkId)?.title ?? "Session";
+    const talk = talks.find((t) => t.id === talkId);
+    const title = talk?.title ?? "Session";
     showToast(
       isAttending
         ? `Added: ${title.length > 40 ? title.slice(0, 40) + "…" : title}`
         : `Removed: ${title.length > 40 ? title.slice(0, 40) + "…" : title}`,
       isAttending ? "add" : "remove"
     );
+
+    if (typeof pendo !== "undefined") {
+      pendo.track("attendance_toggled", {
+        talkId,
+        talkTitle: title,
+        speakerName: talk?.speaker?.name ?? "Unknown",
+        trackName: talk?.track?.name ?? "General",
+        day: talk?.day ?? 0,
+        action: isAttending ? "add" : "remove",
+        attendedCountAfter: isAttending ? attendedIds.length + 1 : attendedIds.length - 1,
+        totalSessionsAvailable: talks.length,
+      });
+    }
+
     try {
       await fetch("/api/attendance", {
         method: "POST",
@@ -309,6 +324,25 @@ export default function SchedulePage() {
     .map((t) => buildGridItem(t, trackColorMap[t.trackId] ?? "#8b5cf6", attendedIds.includes(t.id)));
 
   const attendingCount = attendedIds.length;
+
+  /* Debounced search tracking — fires 500ms after the user stops typing */
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    const timer = setTimeout(() => {
+      if (typeof pendo !== "undefined") {
+        pendo.track("session_search_executed", {
+          searchQuery: q.slice(0, 100),
+          resultsCount: filteredItems.length,
+          filterDay,
+          filterTrack: filterTrack || "all",
+          totalSessionsAvailable: talks.length,
+        });
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
 
   return (
     <div className="min-h-screen flex flex-col">

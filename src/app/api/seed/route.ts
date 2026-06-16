@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import { seedDatabase } from "@/utils/seedData";
 import { seedSynapses } from "@/utils/synapseData";
+import { pendoTrackServer } from "@/lib/pendoTrack";
 
 // Protect the seed endpoint with a secret token.
 // Set SEED_SECRET in your environment variables (Vercel dashboard or .env).
@@ -31,6 +33,17 @@ export async function GET(req: Request) {
   try {
     await seedDatabase();
     await seedSynapses();
+
+    const [talksSeeded, synapsesSeeded] = await Promise.all([
+      prisma.talk.count(),
+      prisma.synapse.count(),
+    ]);
+    await pendoTrackServer("database_seeded", {
+      success: true,
+      talksSeeded,
+      synapsesSeeded,
+    });
+
     return NextResponse.json({
       success: true,
       message: "Database seeded successfully — talks, speakers, tracks, and synapses are ready.",

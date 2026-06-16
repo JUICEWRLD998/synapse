@@ -84,6 +84,10 @@ function ChatPanel() {
     const prompt = text.trim();
     if (!prompt || isLoading) return;
 
+    const isSuggested = SUGGESTED_PROMPTS.includes(prompt);
+    const msgIndex = messages.filter((m) => m.role === "user").length + 1;
+    const convLength = messages.length + 2;
+
     const userMsg: ChatMessage     = { id: nextId.current++, role: "user",      content: prompt };
     const placeholder: ChatMessage = { id: nextId.current++, role: "assistant", content: "", loading: true };
 
@@ -106,6 +110,16 @@ function ChatPanel() {
             : m
         )
       );
+
+      if (typeof pendo !== "undefined") {
+        pendo.track("chat_message_sent", {
+          promptText: prompt.slice(0, 200),
+          isSuggestedPrompt: isSuggested,
+          messageIndex: msgIndex,
+          conversationLength: convLength,
+          responseSuccess: data.success ?? false,
+        });
+      }
     } catch {
       setMessages((prev) =>
         prev.map((m) =>
@@ -114,6 +128,16 @@ function ChatPanel() {
             : m
         )
       );
+
+      if (typeof pendo !== "undefined") {
+        pendo.track("chat_message_sent", {
+          promptText: prompt.slice(0, 200),
+          isSuggestedPrompt: isSuggested,
+          messageIndex: msgIndex,
+          conversationLength: convLength,
+          responseSuccess: false,
+        });
+      }
     } finally {
       setIsLoading(false);
       inputRef.current?.focus();
@@ -246,6 +270,7 @@ export default function BriefingPage() {
   const [errorMsg,        setErrorMsg]        = useState("");
   const [hasAttendance,   setHasAttendance]   = useState(false);
   const [expandedGaps,    setExpandedGaps]    = useState<Set<number>>(new Set());
+  const attendedCountRef = useRef(0);
 
   /* Parallel fetch */
   useEffect(() => {
@@ -256,7 +281,9 @@ export default function BriefingPage() {
           fetch("/api/briefing"),
         ]);
         const [dataA, dataB] = await Promise.all([resA.json(), resB.json()]);
-        setHasAttendance(dataA.success && dataA.attendedTalkIds?.length > 0);
+        const attCount = dataA.success ? (dataA.attendedTalkIds?.length ?? 0) : 0;
+        setHasAttendance(attCount > 0);
+        attendedCountRef.current = attCount;
         if (dataB.success && dataB.briefing) setBriefing(dataB.briefing);
       } catch (e) {
         console.error(e);
@@ -269,11 +296,30 @@ export default function BriefingPage() {
   const handleGenerate = async () => {
     setGenerating(true);
     setErrorMsg("");
+    const startTime = Date.now();
+    const isRegeneration = briefing !== null;
     try {
       const res  = await fetch("/api/briefing", { method: "POST" });
       const data = await res.json();
-      if (data.success) setBriefing(data.briefing);
-      else setErrorMsg(data.error ?? "Failed to generate briefing.");
+      if (data.success) {
+        setBriefing(data.briefing);
+
+        if (typeof pendo !== "undefined") {
+          const c = data.briefing?.content;
+          pendo.track("briefing_generated", {
+            attendedSessionCount: attendedCountRef.current,
+            isRegeneration,
+            generationMethod: data.method ?? "unknown",
+            deeperConnectionsCount: c?.deeperConnections?.length ?? 0,
+            whatYouMissedCount: c?.whatYouMissed?.length ?? 0,
+            knowledgeGapsCount: c?.knowledgeGaps?.length ?? 0,
+            recommendedRecordingsCount: c?.recommendedRecordings?.length ?? 0,
+            generationDurationMs: Date.now() - startTime,
+          });
+        }
+      } else {
+        setErrorMsg(data.error ?? "Failed to generate briefing.");
+      }
     } catch {
       setErrorMsg("An unexpected error occurred. Please try again.");
     } finally {

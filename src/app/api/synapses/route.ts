@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { callGeminiWithRetry } from "@/lib/gemini";
 import { seedSynapses } from "@/utils/synapseData";
+import { pendoTrackServer } from "@/lib/pendoTrack";
 
 export async function GET() {
   try {
@@ -36,6 +37,7 @@ export async function GET() {
 }
 
 export async function POST() {
+  const startTime = Date.now();
   try {
     // Attempt dynamic AI synapse analysis using Gemini 2.5 Flash
     // We retrieve all talks, construct a prompt, and parse the result.
@@ -138,6 +140,13 @@ Find meaningful connections between pairs of talks (at least 6-8 total). For eac
         createdCount++;
       }
       
+      await pendoTrackServer("synapse_discovery_completed", {
+        source: "gemini",
+        synapseCount: createdCount,
+        talkCount: talks.length,
+        discoveryDurationMs: Date.now() - startTime,
+      });
+
       return NextResponse.json({
         success: true,
         source: "gemini",
@@ -148,6 +157,14 @@ Find meaningful connections between pairs of talks (at least 6-8 total). For eac
       
       // If LLM fails/quota hit, run the seedSynapses helper to load high-quality fallbacks
       await seedSynapses();
+
+      const fallbackCount = await prisma.synapse.count();
+      await pendoTrackServer("synapse_discovery_completed", {
+        source: "fallback",
+        synapseCount: fallbackCount,
+        talkCount: talks.length,
+        discoveryDurationMs: Date.now() - startTime,
+      });
       
       return NextResponse.json({
         success: true,

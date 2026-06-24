@@ -75,14 +75,25 @@ function ChatPanel() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef  = useRef<HTMLInputElement>(null);
   const nextId    = useRef(1);
+  const conversationId = useRef(crypto.randomUUID());
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, isSuggested = false) => {
     const prompt = text.trim();
     if (!prompt || isLoading) return;
+
+    const promptMessageId = crypto.randomUUID();
+
+    window.pendo?.trackAgent("prompt", {
+      agentId: "K45rqzbggSts4KUxIYcYztuBM5c",
+      conversationId: conversationId.current,
+      messageId: promptMessageId,
+      content: prompt,
+      suggestedPrompt: isSuggested,
+    });
 
     const userMsg: ChatMessage     = { id: nextId.current++, role: "user",      content: prompt };
     const placeholder: ChatMessage = { id: nextId.current++, role: "assistant", content: "", loading: true };
@@ -98,11 +109,20 @@ function ChatPanel() {
         body:    JSON.stringify({ prompt }),
       });
       const data = await res.json();
+      const responseContent = data.success ? data.answer : "Sorry, something went wrong. Please try again.";
+
+      window.pendo?.trackAgent("agent_response", {
+        agentId: "K45rqzbggSts4KUxIYcYztuBM5c",
+        conversationId: conversationId.current,
+        messageId: crypto.randomUUID(),
+        content: responseContent,
+        modelUsed: "gemini-2.5-flash-lite",
+      });
 
       setMessages((prev) =>
         prev.map((m) =>
           m.id === placeholder.id
-            ? { ...m, content: data.success ? data.answer : "Sorry, something went wrong. Please try again.", loading: false }
+            ? { ...m, content: responseContent, loading: false }
             : m
         )
       );
@@ -156,7 +176,7 @@ function ChatPanel() {
               {SUGGESTED_PROMPTS.map((p) => (
                 <button
                   key={p}
-                  onClick={() => sendMessage(p)}
+                  onClick={() => sendMessage(p, true)}
                   className="w-full text-left px-3 py-2 rounded-xl text-xs text-zinc-300 bg-zinc-900/60 border border-zinc-800 hover:border-violet-500/30 hover:bg-zinc-900/80 hover:text-zinc-100 transition-all"
                 >
                   {p}
